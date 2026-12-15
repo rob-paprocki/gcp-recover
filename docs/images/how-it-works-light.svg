@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="180" viewBox="0 0 940 180" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <defs>
+    <marker id="arw-light" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L7,3 L0,6 Z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <!-- boxes -->
+  <rect x="10"  y="60" width="170" height="60" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
+  <rect x="345" y="45" width="250" height="90" rx="8" fill="#f6f8fa" stroke="#0969da" stroke-width="2"/>
+  <rect x="725" y="45" width="205" height="90" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
+  <!-- labels -->
+  <text x="95"  y="86"  text-anchor="middle" fill="#1f2328" font-size="15" font-weight="600">Processor</text>
+  <text x="95"  y="105" text-anchor="middle" fill="#1f2328" font-size="12">or a saved file</text>
+  <text x="470" y="82"  text-anchor="middle" fill="#0969da" font-size="16" font-weight="700">GcpRecover</text>
+  <text x="470" y="103" text-anchor="middle" fill="#57606a" font-size="11">drives GCP to build a .gcp,</text>
+  <text x="470" y="118" text-anchor="middle" fill="#57606a" font-size="11">then reads it</text>
+  <text x="827" y="80"  text-anchor="middle" fill="#1f2328" font-size="13">project dump</text>
+  <text x="827" y="99"  text-anchor="middle" fill="#1f2328" font-size="13">device summary</text>
+  <text x="827" y="118" text-anchor="middle" fill="#1f2328" font-size="13">credentials</text>
+  <!-- arrows -->
+  <line x1="180" y1="90" x2="339" y2="90" stroke="#57606a" stroke-width="1.5" marker-end="url(#arw-light)"/>
+  <line x1="595" y1="90" x2="719" y2="90" stroke="#57606a" stroke-width="1.5" marker-end="url(#arw-light)"/>
+  <!-- arrow captions -->
+  <text x="259" y="80"  text-anchor="middle" fill="#57606a" font-size="11">.gcp / .gcpro / .gcplus</text>
+  <text x="259" y="104" text-anchor="middle" fill="#57606a" font-size="10">encrypted or not</text>
+  <text x="657" y="82"  text-anchor="middle" fill="#57606a" font-size="11">plain text</text>
+</svg>

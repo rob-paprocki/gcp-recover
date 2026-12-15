@@ -1,0 +1,29 @@
+# The private word list of blocked terms: never committed. Any other *.local file stays local too.
+wordlist.local
+*.local
+
+# Claude Code's per-machine settings and session state. The shared skills in .claude/skills/ are tracked.
+.claude/*
+!.claude/skills/
+
+# macOS Finder metadata
+.DS_Store
+
+# .NET build output
+bin/
+obj/
+out/
+
+# Sensitive runtime artifacts: real project files and recovered data never belong in git
+*.gcp
+*.gcpro
+*.gcplus
+*.credentials.txt
+*.dump.txt
+*.devices.txt
+*.decoded.bin
+recovered/
+
+# Decompiled Extron sources used only for reference during development (proprietary)
+decomp/
+*.decomp.cs
