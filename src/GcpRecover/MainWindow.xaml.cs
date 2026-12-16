@@ -106,10 +106,6 @@ namespace GcpRecover
 
         private void Populate(RecoveryResult r, OutputWriter writer)
         {
-            // Tree
-            Tree.Items.Clear();
-            if (r.Root != null) Tree.Items.Add(NodeVM.From(r.Root));
-
             // Passwords
             _creds.Clear();
             foreach (var c in r.Credentials)
@@ -160,7 +156,6 @@ namespace GcpRecover
 
         private void ClearResults()
         {
-            Tree.Items.Clear();
             _creds.Clear();
             DevicesText.Clear();
             DumpText.Clear();
@@ -180,27 +175,6 @@ namespace GcpRecover
         private void LogAsync(string line)
         {
             Dispatcher.BeginInvoke(new Action(() => Log(line)));
-        }
-    }
-
-    /// <summary>Tree-view item.</summary>
-    public sealed class NodeVM
-    {
-        public string Label { get; set; }
-        public bool IsDevice { get; set; }
-        public string ScalarTip { get; set; }
-        public ObservableCollection<NodeVM> Children { get; } = new ObservableCollection<NodeVM>();
-
-        public static NodeVM From(RecoveredNode n)
-        {
-            var vm = new NodeVM
-            {
-                Label = n.Label,
-                IsDevice = n.IsDevice,
-                ScalarTip = n.Scalars.Count == 0 ? null : string.Join("\n", n.Scalars.Select(s => s.Key + " = " + s.Value)),
-            };
-            foreach (var c in n.Children) vm.Children.Add(From(c));
-            return vm;
         }
     }
 

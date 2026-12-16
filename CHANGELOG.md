@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+**Upgrading:** replace your copy of GcpRecover with this version. Nothing else to carry over.
+
+### Changed
+
+- The results screen no longer shows the project tree on the left. The Passwords, Devices, Raw, and Log tabs use the full width now; the tree only repeated what those tabs already show.
+
+### Fixed
+
+- Encrypted projects saved from an older GCP version now recover. GCP opens them behind two modal prompts in sequence, a "File Upgrade" prompt and then a "Project Updated" notice, and keeps the Build menu disabled until both are answered. GcpRecover now clears both, instead of failing while it waits for the build to start.
+
 ## [1.0.0] - 2026-12-15
 
 **Upgrading:** nothing to do; this is the first release.

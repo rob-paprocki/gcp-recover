@@ -25,6 +25,7 @@ namespace GcpRecover.Recovery
     {
         private readonly string _gcpDir;
         private readonly Action<string> _log;
+        private bool _acceptedUpgrade;
 
         public GcpProDriver(string gcpDir, Action<string> log)
         {
@@ -45,6 +46,7 @@ namespace GcpRecover.Recovery
             string dumpBase = Path.Combine(commonDocs, "Extron", "GCP", project);
             string windowTag = Path.GetFileName(encryptedPath); // e.g. "vca-deploy-test.gcpro"
             DateTime startUtc = DateTime.UtcNow;
+            _acceptedUpgrade = false;
 
             // Which GCP instances were already running, so we can tell our own from the user's.
             var preexisting = GcpPids();
@@ -67,6 +69,14 @@ namespace GcpRecover.Recovery
                 if (main == null)
                     throw new TimeoutException("GCP didn't open the project within two minutes.");
                 _log("GCP opened the project. Running Build (files only) in the background...");
+
+                // If GCP upgraded an older project, it then pops a modal "Project Updated"
+                // notice whose only control is an OK rendered as a bare Pane with no UI
+                // Automation pattern, so a real click is the only way to close it. Until it's
+                // gone the Build menu stays disabled. Clear it now, while GCP is still
+                // on-screen and before we move the window away.
+                if (_acceptedUpgrade)
+                    DismissProjectUpdated(main, TimeSpan.FromSeconds(20));
 
                 // Shove GCP off-screen so the drive runs out of sight. The window still has a
                 // live UI tree out there, which is all UI Automation needs. Remember where it
@@ -183,9 +193,10 @@ namespace GcpRecover.Recovery
 
         // ---- window + element helpers ------------------------------------------------------
 
-        private static AutomationElement WaitForProjectWindow(string windowTag, TimeSpan timeout)
+        private AutomationElement WaitForProjectWindow(string windowTag, TimeSpan timeout)
         {
             var sw = Stopwatch.StartNew();
+            bool upgradeAccepted = false;
             while (sw.Elapsed < timeout)
             {
                 try
@@ -196,8 +207,32 @@ namespace GcpRecover.Recovery
                     foreach (AutomationElement w in windows)
                     {
                         string name = SafeName(w);
-                        if (name.IndexOf(windowTag, StringComparison.OrdinalIgnoreCase) >= 0 &&
-                            name.IndexOf("Global Configurator", StringComparison.OrdinalIgnoreCase) >= 0)
+                        if (name.IndexOf("Global Configurator", StringComparison.OrdinalIgnoreCase) < 0)
+                            continue;
+
+                        // A project saved from an older GCP opens behind a modal "File Upgrade"
+                        // dialog. That dialog is nested under the GCP window (not a desktop-level
+                        // window, so a Children scan of the desktop never sees it), and it keeps
+                        // the title at "Untitled" until it's answered. Find the "Upgrade File"
+                        // button under the GCP window and click it so the open can finish; Cancel
+                        // would abort with nothing to recover, and GcpRecover only reads the project.
+                        if (!upgradeAccepted)
+                        {
+                            AutomationElement upgrade = FindFirst(w, ControlType.Button, "Upgrade File");
+                            if (upgrade != null && IsEnabled(upgrade))
+                            {
+                                try
+                                {
+                                    Invoke(upgrade);
+                                    upgradeAccepted = true;
+                                    _acceptedUpgrade = true;
+                                    _log("Accepted GCP's File Upgrade prompt (project saved from an older GCP version).");
+                                }
+                                catch { }
+                            }
+                        }
+
+                        if (name.IndexOf(windowTag, StringComparison.OrdinalIgnoreCase) >= 0)
                             return w;
                     }
                 }
@@ -205,6 +240,49 @@ namespace GcpRecover.Recovery
                 Thread.Sleep(500);
             }
             return null;
+        }
+
+        /// <summary>
+        /// Dismisses GCP's post-upgrade "Project Updated" notice. Its OK is a bare Pane with
+        /// no invokable UI Automation pattern, so a real mouse click at its point is the only
+        /// way to close it; the dialog foregrounds itself on-screen even when GCP launched
+        /// minimized, so the click lands. No-op if the notice never appears.
+        /// </summary>
+        private void DismissProjectUpdated(AutomationElement main, TimeSpan timeout)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed < timeout)
+            {
+                try
+                {
+                    AutomationElement dialog = main.FindFirst(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.NameProperty, "Project Updated"));
+                    if (dialog != null)
+                    {
+                        AutomationElement ok = FindFirst(dialog, ControlType.Pane, "OK");
+                        if (ok != null)
+                        {
+                            IntPtr dh = new IntPtr(dialog.Current.NativeWindowHandle);
+                            if (dh != IntPtr.Zero) SetForegroundWindow(dh);
+                            System.Windows.Point p = ok.GetClickablePoint();
+                            ClickScreen((int)p.X, (int)p.Y);
+                            _log("Dismissed GCP's \"Project Updated\" notice from the upgrade.");
+                            return;
+                        }
+                    }
+                }
+                catch { }
+                Thread.Sleep(500);
+            }
+            // Never appeared, or we couldn't place the click; the Build-menu wait still guards us.
+        }
+
+        private static void ClickScreen(int x, int y)
+        {
+            SetCursorPos(x, y);
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, UIntPtr.Zero);
+            Thread.Sleep(40);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
         }
 
         private static AutomationElement WaitForElement(AutomationElement root, ControlType ct, string name, TimeSpan timeout)
@@ -420,6 +498,14 @@ namespace GcpRecover.Recovery
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
         [DllImport("user32.dll")]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern bool SetCursorPos(int X, int Y);
+        [DllImport("user32.dll")]
+        private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct WINDOWPLACEMENT

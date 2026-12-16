@@ -73,42 +73,8 @@
 
       <!-- Results -->
       <Grid x:Name="ResultsGrid" Margin="18,14,18,8" Visibility="Collapsed">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="2*" MinWidth="220" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="3*" MinWidth="340" />
-        </Grid.ColumnDefinitions>
-
-        <!-- Tree -->
-        <Border Grid.Column="0" Background="{StaticResource Panel}" BorderBrush="#E3E6EA" BorderThickness="1" CornerRadius="6">
-          <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="What's in the project" FontWeight="SemiBold" Margin="12,10,12,6" Foreground="{StaticResource Ink}" />
-            <TreeView x:Name="Tree" BorderThickness="0" Margin="4,0,4,6">
-              <TreeView.Resources>
-                <HierarchicalDataTemplate DataType="{x:Type local:NodeVM}" ItemsSource="{Binding Children}">
-                  <TextBlock Text="{Binding Label}" ToolTip="{Binding ScalarTip}">
-                    <TextBlock.Style>
-                      <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="{StaticResource Ink}" />
-                        <Style.Triggers>
-                          <DataTrigger Binding="{Binding IsDevice}" Value="True">
-                            <Setter Property="FontWeight" Value="Bold" />
-                            <Setter Property="Foreground" Value="#0B646C" />
-                          </DataTrigger>
-                        </Style.Triggers>
-                      </Style>
-                    </TextBlock.Style>
-                  </TextBlock>
-                </HierarchicalDataTemplate>
-              </TreeView.Resources>
-            </TreeView>
-          </DockPanel>
-        </Border>
-
-        <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" Background="Transparent" />
-
-        <!-- Tabs -->
-        <Border Grid.Column="2" Background="{StaticResource Panel}" BorderBrush="#E3E6EA" BorderThickness="1" CornerRadius="6">
+        <!-- The recovered data, full width -->
+        <Border Background="{StaticResource Panel}" BorderBrush="#E3E6EA" BorderThickness="1" CornerRadius="6">
           <TabControl x:Name="Tabs" BorderThickness="0" Background="Transparent" Margin="6">
             <TabItem Header="Passwords">
               <DockPanel>
