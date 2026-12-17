@@ -13,6 +13,8 @@ wordlist.local
 bin/
 obj/
 out/
+release-exe/
+release-upload/
 
 # Sensitive runtime artifacts: real project files and recovered data never belong in git
 *.gcp

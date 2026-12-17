@@ -75,6 +75,12 @@ KEYS = {
     "RELEASE_ASSET": ([], True),
     "RELEASE_NOTES_FOOTER": ([], True),
     "RELEASE_TEST_COMMAND": ([], True),
+    # A compiled artifact the release workflow can't build on Linux (a Windows .exe, say).
+    # RELEASE_EXE_RUNNER names the runner; empty means no such build. RELEASE_EXE_BUILD is the
+    # shell commands that produce it; RELEASE_EXE_ASSET is "SOURCE [NAME]" for each built file.
+    "RELEASE_EXE_RUNNER": ("", False),
+    "RELEASE_EXE_BUILD": ([], True),
+    "RELEASE_EXE_ASSET": ([], True),
     "RELEASE_REQUIRE_PUBLIC": ("1", False),
 }
 
@@ -82,6 +88,7 @@ KEYS = {
 # .github/release-public.conf in the public copy, where they are checked like every file.
 PUBLIC_KEYS = ("PUBLIC_REPO", "NAME", "PUBLIC_BRANCH", "VERSION_FILE", "RELEASE_TARBALL",
                "RELEASE_ASSET", "RELEASE_NOTES_FOOTER", "RELEASE_TEST_COMMAND",
+               "RELEASE_EXE_RUNNER", "RELEASE_EXE_BUILD", "RELEASE_EXE_ASSET",
                "RELEASE_REQUIRE_PUBLIC")
 
 BOOLS = ("CHANGELOG_LINKS", "EXCLUDE_STRICT", "BUILTIN_PATTERNS", "PNG_STRICT", "PE_STRICT", "WORDLIST_ON_BINARIES",
@@ -206,6 +213,16 @@ class Conf:
             out.append((src, name, len(parts) > 2 and parts[2] == "subst"))
         return out
 
+    def exe_assets(self):
+        """[(source, name)]: files the RELEASE_EXE_BUILD step makes in the runner workspace."""
+        out = []
+        for line in self.raw("RELEASE_EXE_ASSET"):
+            parts = line.split()
+            src = parts[0]
+            name = parts[1] if len(parts) > 1 else os.path.basename(src)
+            out.append((src, name))
+        return out
+
     def validate(self):
         repo = self.public_repo
         if repo and not SLUG.fullmatch(repo):
@@ -247,6 +264,23 @@ class Conf:
                 raise ConfError("RELEASE_ASSET needs a relative source path")
             if len(parts) > 1 and "/" in parts[1]:
                 raise ConfError("RELEASE_ASSET's NAME is a file name, not a path")
+        runner = self.get("RELEASE_EXE_RUNNER")
+        if runner and not re.fullmatch(r"[A-Za-z0-9._-]+", runner):
+            raise ConfError("RELEASE_EXE_RUNNER is not a plain runner label")
+        if (self.raw("RELEASE_EXE_BUILD") or self.raw("RELEASE_EXE_ASSET")) and not runner:
+            raise ConfError("RELEASE_EXE_BUILD and RELEASE_EXE_ASSET need RELEASE_EXE_RUNNER")
+        if runner and not self.raw("RELEASE_EXE_BUILD"):
+            raise ConfError("RELEASE_EXE_RUNNER needs at least one RELEASE_EXE_BUILD line")
+        if runner and not self.raw("RELEASE_EXE_ASSET"):
+            raise ConfError("RELEASE_EXE_RUNNER needs at least one RELEASE_EXE_ASSET line")
+        for line in self.raw("RELEASE_EXE_ASSET"):
+            parts = line.split()
+            if not parts or len(parts) > 2:
+                raise ConfError("RELEASE_EXE_ASSET is SOURCE [NAME]")
+            if parts[0].startswith("/") or ".." in parts[0].split("/"):
+                raise ConfError("RELEASE_EXE_ASSET needs a relative source path")
+            if len(parts) > 1 and "/" in parts[1]:
+                raise ConfError("RELEASE_EXE_ASSET's NAME is a file name, not a path")
         for path, _base in self.approved_manifests():
             if path.startswith("/") or ".." in path.split("/"):
                 raise ConfError("APPROVED_BINARIES needs a relative manifest path")

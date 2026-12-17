@@ -1,13 +1,15 @@
 #!/usr/bin/python3 -I
 """Build a release's download files and notes, in the public repository.
 
-  release_assets.py TAG DIST NOTES [--conf FILE] [--repo DIR]
+  release_assets.py TAG DIST NOTES [--conf FILE] [--repo DIR] [--extra DIR]
       (default --conf: .github/release-public.conf, which the release build writes)
 
   * DIST/<repo>-X.Y.Z.tar.gz: git archive of TAG in a folder <repo>-X.Y.Z/, when
     RELEASE_TARBALL=1 (<repo> is the name part of PUBLIC_REPO);
   * DIST/<name> for each RELEASE_ASSET "SOURCE [NAME [subst]]", copied from the
     checkout; with "subst", @VERSION@, @TAG@ and @REPO@ in it are replaced;
+  * DIST/<name> for each regular file in --extra DIR, copied in under its own name
+    (files another job built, such as a Windows .exe, already named as they ship);
   * DIST/SHA256SUMS over those files, when there are any;
   * NOTES: the tag's CHANGELOG.md section (relative links pointing at the files at
     that tag), then the RELEASE_NOTES_FOOTER lines, with the same placeholders.
@@ -38,7 +40,7 @@ def substitute(text, version, tag, repo):
     return text.replace("@VERSION@", version).replace("@TAG@", tag).replace("@REPO@", repo)
 
 
-def build(tag, dist, notes_path, conf, repo_dir="."):
+def build(tag, dist, notes_path, conf, repo_dir=".", extra_dir=None):
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         raise AssetError("the tag must look like vX.Y.Z")
     if os.path.lexists(dist):
@@ -71,6 +73,15 @@ def build(tag, dist, notes_path, conf, repo_dir="."):
         else:
             shutil.copy2(full, dest)
         made.append(name)
+    if extra_dir and os.path.isdir(extra_dir):
+        for name in sorted(os.listdir(extra_dir)):
+            full = os.path.join(extra_dir, name)
+            if os.path.islink(full) or not os.path.isfile(full):
+                raise AssetError("extra asset %s is not a regular file" % name)
+            if name in made or name == "SHA256SUMS":
+                raise AssetError("two release files would be called %s" % name)
+            shutil.copy2(full, os.path.join(dist, name))
+            made.append(name)
     if made:
         lines = []
         for name in sorted(made):
@@ -93,20 +104,23 @@ def main(argv):
     try:
         conf_path = os.path.join(".github", "release-public.conf")
         repo_dir = "."
-        for flag in ("--conf", "--repo"):
+        extra_dir = None
+        for flag in ("--conf", "--repo", "--extra"):
             if flag in args:
                 i = args.index(flag)
                 value = args[i + 1]
                 del args[i:i + 2]
                 if flag == "--conf":
                     conf_path = value
-                else:
+                elif flag == "--repo":
                     repo_dir = value
+                else:
+                    extra_dir = value
         if len(args) != 3:
-            raise AssetError("usage: release_assets.py TAG DIST NOTES [--conf FILE] [--repo DIR]")
+            raise AssetError("usage: release_assets.py TAG DIST NOTES [--conf FILE] [--repo DIR] [--extra DIR]")
         if not os.path.isfile(conf_path):
             raise AssetError("%s is missing" % conf_path)
-        made = build(args[0], args[1], args[2], release_conf.Conf.load(conf_path), repo_dir)
+        made = build(args[0], args[1], args[2], release_conf.Conf.load(conf_path), repo_dir, extra_dir)
     except (AssetError, changelog.ChangelogError, release_conf.ConfError, IndexError, OSError,
             subprocess.CalledProcessError) as e:
         print("release_assets: %s" % e, file=sys.stderr)

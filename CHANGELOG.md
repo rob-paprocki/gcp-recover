@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+**Upgrading:** replace your copy of GCPRecover with this version. Nothing else to carry over.
+
+### Changed
+
+- The app is now GCPRecover, to match GCP. The program file is `GCPRecover.exe` instead of `GcpRecover.exe`.
+- The Devices tab is gone. It repeated what the Raw tab shows. The `.devices.txt` file still goes in the `recovered/` folder.
+- The Log tab comes to the front while a recovery runs, so you can watch each step. Before, it stayed hidden until the run ended.
+- The Passwords tab shows each login's device, address, and port, and the username where the device takes one. These columns replace "Where it's used", which showed the login's path through the project file. `.credentials.txt` lists the same fields.
+- The Raw tab and `.dump.txt` leave out GCP's cached driver files. Those are templates for every model a driver supports, separate from the devices in the project.
+
+### Fixed
+
+- Encrypted projects that GCP upgrades on open no longer stall at GCP's "Project Updated" notice. GCPRecover used to click the notice's OK button. On some machines the click didn't land, and the run failed with "GCP's Build menu stayed disabled too long." GCPRecover now closes the notice window instead.
+- Some privilege-management tools start GCP as administrator. If GCPRecover isn't running as administrator too, it now stops within seconds and offers to restart that way, with the same file still selected. It used to wait two minutes and fail with "GCP didn't open the project within two minutes."
+- Logins for touch panels, Extron Control for Web, and eBUS panels were missing. They show up now.
+- The Username column is filled in; it was empty for every login.
+- The Raw tab nests each item under the asset it belongs to. Before, an item could land under a sibling, up to 40 levels deep.
+- The file picker says GCP instead of GC Pro.
+
 ## [1.1.0] - 2026-12-16
 
 **Upgrading:** replace your copy of GcpRecover with this version. Nothing else to carry over.

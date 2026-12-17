@@ -274,7 +274,14 @@ class ConfTests(unittest.TestCase):
         bad = ["NOPE=1\n", "PUBLIC_REPO=a/b\nPUBLIC_REPO=c/d\n", "just words\n", "PUBLIC_REPO=not a slug\n",
                "PNG_STRICT=yes\n", "VERSION_FILE=x.py ^no group$\n", "VERSION_FILE=../x\n",
                "RELEASE_ASSET=a b/c\n", "BREAKING_BEFORE_1=patch\n", "FIRST_VERSION=1.0\n",
-               "TEST_RUNNER=ubuntu latest; rm\n", "PRIVATE_REPO=a/b\n"]
+               "TEST_RUNNER=ubuntu latest; rm\n", "PRIVATE_REPO=a/b\n",
+               "RELEASE_EXE_ASSET=out/a.exe\n",                               # needs a runner
+               "RELEASE_EXE_BUILD=make\n",                                    # needs a runner
+               "RELEASE_EXE_RUNNER=windows-latest\n",                         # needs build and asset
+               "RELEASE_EXE_RUNNER=windows-latest\nRELEASE_EXE_BUILD=make\n",  # needs an asset
+               "RELEASE_EXE_RUNNER=win latest\nRELEASE_EXE_BUILD=make\nRELEASE_EXE_ASSET=o/a.exe\n",
+               "RELEASE_EXE_RUNNER=windows-latest\nRELEASE_EXE_BUILD=make\nRELEASE_EXE_ASSET=../a.exe\n",
+               "RELEASE_EXE_RUNNER=windows-latest\nRELEASE_EXE_BUILD=make\nRELEASE_EXE_ASSET=o/a.exe sub/b.exe\n"]
         for text in bad:
             with self.assertRaises(release_conf.ConfError, msg=text):
                 release_conf.Conf(release_conf.parse(text))
@@ -294,6 +301,17 @@ class ConfTests(unittest.TestCase):
         self.assertEqual(again.public_repo, "a/b")
         self.assertEqual(again.raw("VERSION_FILE"), ["VERSION"])
         self.assertEqual(again.get("CHECK_SCRIPT"), "")
+
+    def test_exe_build_keys(self):
+        self.assertEqual(release_conf.Conf({}).exe_assets(), [])     # inert where nothing is set
+        text = ("PUBLIC_REPO=a/b\nRELEASE_EXE_RUNNER=windows-latest\n"
+                "RELEASE_EXE_BUILD=dotnet build -o out App.csproj\n"
+                "RELEASE_EXE_ASSET=out/App.exe App.exe\nRELEASE_EXE_ASSET=out/tool.exe\n")
+        conf = release_conf.Conf(release_conf.parse(text))
+        self.assertEqual(conf.exe_assets(), [("out/App.exe", "App.exe"), ("out/tool.exe", "tool.exe")])
+        public = release_conf.Conf(release_conf.parse(conf.public_text()))   # survives the public subset
+        self.assertEqual(public.get("RELEASE_EXE_RUNNER"), "windows-latest")
+        self.assertEqual(public.raw("RELEASE_EXE_BUILD"), ["dotnet build -o out App.csproj"])
 
     def test_example_file_parses(self):
         example = os.path.join(os.path.dirname(os.path.dirname(KIT)), "private", "release.conf.example")

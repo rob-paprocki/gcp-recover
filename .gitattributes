@@ -1,0 +1,3 @@
+# Text files are stored and checked out with LF on every OS, whatever core.autocrlf says.
+# The release scripts read files byte for byte and expect LF.
+* text=auto eol=lf

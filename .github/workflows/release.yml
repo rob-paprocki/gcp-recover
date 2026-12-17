@@ -34,6 +34,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.find.outputs.tag }}
+      exe_runner: ${{ steps.exe.outputs.runner }}
+      exe_build: ${{ steps.exe.outputs.build }}
+      exe_asset: ${{ steps.exe.outputs.asset }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -70,10 +73,96 @@ jobs:
           [ -n "$tag" ] || { echo "No version tag on $GITHUB_SHA; nothing to release."; exit 0; }
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tags must look like v1.2.3"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - id: exe
+        name: Read the compiled-artifact settings, if any
+        run: |
+          set -euo pipefail
+          conf=.github/release-public.conf
+          runner=""
+          [ -f "$conf" ] && runner=$(python3 -I scripts/release/release_conf.py --conf "$conf" get RELEASE_EXE_RUNNER)
+          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          {
+            echo "build<<__GHA__"
+            if [ -f "$conf" ]; then python3 -I scripts/release/release_conf.py --conf "$conf" get RELEASE_EXE_BUILD; fi
+            echo "__GHA__"
+            echo "asset<<__GHA__"
+            if [ -f "$conf" ]; then python3 -I scripts/release/release_conf.py --conf "$conf" get RELEASE_EXE_ASSET; fi
+            echo "__GHA__"
+          } >> "$GITHUB_OUTPUT"
+
+  # A compiled artifact the Linux release job can't build (a Windows .exe). Runs only when the
+  # settings name a runner, on that runner. The public copy carries no word list, so this leans on
+  # the source already being scrubbed; it still fails if the artifact holds the build path or a .pdb.
+  build-exe:
+    needs: which
+    if: ${{ needs.which.outputs.tag != '' && needs.which.outputs.exe_runner != '' }}
+    runs-on: ${{ needs.which.outputs.exe_runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.which.outputs.tag }}
+      EXE_BUILD: ${{ needs.which.outputs.exe_build }}
+      EXE_ASSET: ${{ needs.which.outputs.exe_asset }}
+    steps:
+      - name: Stop if the release exists
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists; its files are left as they are, so nothing is built"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: steps.exists.outputs.skip != 'true'
+        with:
+          ref: refs/tags/${{ needs.which.outputs.tag }}
+          persist-credentials: false
+      - name: Build it (RELEASE_EXE_BUILD)
+        if: steps.exists.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          while IFS= read -r cmd; do
+            [ -n "$cmd" ] || continue
+            echo "::group::$cmd"
+            bash -euo pipefail -c "$cmd"
+            echo "::endgroup::"
+          done <<< "$EXE_BUILD"
+      - name: Stage and check the built files (RELEASE_EXE_ASSET)
+        if: steps.exists.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          # A dir of its own, so it can't clash with wherever RELEASE_EXE_BUILD put its output.
+          rm -rf release-upload && mkdir release-upload
+          ws_fwd=$(printf '%s' "$GITHUB_WORKSPACE" | tr '\\' '/')
+          ws_back=$(printf '%s' "$GITHUB_WORKSPACE" | tr '/' '\\')
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            src=$(printf '%s' "$line" | awk '{print $1}')
+            name=$(printf '%s' "$line" | awk '{print $2}')
+            [ -n "$name" ] || name=$(basename "$src")
+            [ -f "$src" ] || { echo "::error::RELEASE_EXE_BUILD produced no $src"; exit 1; }
+            if grep -aqF "$ws_fwd" "$src" || grep -aqF "$ws_back" "$src"; then
+              echo "::error::$name carries the build workspace path"; exit 1
+            fi
+            if grep -aqiF '.pdb' "$src"; then
+              echo "::error::$name refers to a .pdb; build without debug symbols"; exit 1
+            fi
+            cp "$src" "release-upload/$name"
+          done <<< "$EXE_ASSET"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: steps.exists.outputs.skip != 'true'
+        with:
+          name: release-exe
+          path: release-upload/
+          if-no-files-found: error
+          retention-days: 1
 
   release:
-    needs: which
-    if: needs.which.outputs.tag != ''
+    needs: [which, build-exe]
+    if: ${{ !cancelled() && needs.which.outputs.tag != '' && needs.build-exe.result != 'failure' }}
     concurrency: release-${{ needs.which.outputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -108,11 +197,19 @@ jobs:
             TAG="$TAG" bash -euo pipefail -c "$cmd"
             echo "::endgroup::"
           done < <(python3 -I scripts/release/release_conf.py --conf .github/release-public.conf get RELEASE_TEST_COMMAND)
+      - name: Get the built artifact, if there is one
+        if: steps.exists.outputs.skip != 'true' && needs.build-exe.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: release-exe
+          path: release-exe
       - name: Build the release files and notes
         if: steps.exists.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          python3 -I scripts/release/release_assets.py "$TAG" release-staging notes.md
+          extra=()
+          [ -d release-exe ] && extra=(--extra release-exe)
+          python3 -I scripts/release/release_assets.py "$TAG" release-staging notes.md "${extra[@]}"
       - name: Create the release
         if: steps.exists.outputs.skip != 'true'
         env:

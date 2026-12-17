@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,14 +23,20 @@ namespace GcpRecover
             InitializeComponent();
             GcpDirBox.Text = DefaultGcpDir;
             CredGrid.ItemsSource = _creds;
+
+            // GCPRecover.exe ["<project file>" ["<GCP install folder>"]], which is how
+            // RestartElevated hands the current selection to the new instance.
+            string[] args = Environment.GetCommandLineArgs();
+            if (args.Length > 1 && !string.IsNullOrWhiteSpace(args[1])) PathBox.Text = args[1];
+            if (args.Length > 2 && !string.IsNullOrWhiteSpace(args[2])) GcpDirBox.Text = args[2];
         }
 
         private void Browse_Click(object sender, RoutedEventArgs e)
         {
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
-                Title = "Select a GC Pro project file",
-                Filter = "GC Pro projects (*.gcp;*.gcpro;*.gcplus)|*.gcp;*.gcpro;*.gcplus|All files (*.*)|*.*",
+                Title = "Select a GCP project file",
+                Filter = "GCP projects (*.gcp;*.gcpro;*.gcplus)|*.gcp;*.gcpro;*.gcplus|All files (*.*)|*.*",
             };
             if (dlg.ShowDialog(this) == true) PathBox.Text = dlg.FileName;
         }
@@ -55,12 +62,14 @@ namespace GcpRecover
             string gcpDir = GcpDirBox.Text?.Trim();
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
-                MessageBox.Show(this, "Pick a project file first.", "GcpRecover", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show(this, "Pick a project file first.", "GCPRecover", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
             SetBusy(true);
             ClearResults();
+            LogText.Clear();
+            ShowLog();
             Log("Recovering " + path);
             try
             {
@@ -73,8 +82,17 @@ namespace GcpRecover
                 Populate(result, writer);
                 int pw = result.Credentials.Count(c => !string.IsNullOrEmpty(c.Password));
                 StatusText.Text = pw > 0
-                    ? "Done. " + P(pw, "password") + " found. Devices and settings are in the tabs."
-                    : "Done. No saved passwords. Devices and settings are in the tabs.";
+                    ? "Done. " + P(pw, "password") + " found. Devices and settings are in the Raw tab."
+                    : "Done. No saved passwords. Devices and settings are in the Raw tab.";
+            }
+            catch (GcpElevatedException gee)
+            {
+                Log("ERROR: " + gee.Message);
+                StatusText.Text = "GCP is running as administrator. Restart GCPRecover as administrator to continue.";
+                var answer = MessageBox.Show(this,
+                    gee.Message + "\n\nWould you like to restart as administrator?",
+                    "Recovery failed", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (answer == MessageBoxResult.Yes && RestartElevated(path, gcpDir)) Close();
             }
             catch (NotImplementedException nie)
             {
@@ -91,6 +109,34 @@ namespace GcpRecover
             finally { SetBusy(false); }
         }
 
+        /// <summary>
+        /// Starts a new, elevated GCPRecover with the same file (and GCP folder, if it isn't
+        /// the default) filled in. False if it didn't start, e.g. the prompt was declined.
+        /// </summary>
+        private bool RestartElevated(string path, string gcpDir)
+        {
+            string args = Quote(path);
+            if (!string.IsNullOrEmpty(gcpDir) && !string.Equals(gcpDir, DefaultGcpDir, StringComparison.OrdinalIgnoreCase))
+                args += " " + Quote(gcpDir);
+            try
+            {
+                Process.Start(new ProcessStartInfo(Assembly.GetEntryAssembly().Location, args)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log("Couldn't restart as administrator: " + ex.Message);
+                return false;
+            }
+        }
+
+        // A trailing backslash would escape the closing quote, so drop it; paths don't need it.
+        private static string Quote(string s) => "\"" + s.TrimEnd('\\') + "\"";
+
         // The driver and reader throw with readable messages; show those. For anything
         // else (a UI Automation internal error, say) show a plain line and leave the
         // full detail in the Log tab.
@@ -100,7 +146,7 @@ namespace GcpRecover
                 ex is FileNotFoundException || ex is DirectoryNotFoundException)
                 return ex.Message;
             if (RecoveryService.IsEncrypted(path))
-                return "GcpRecover couldn't finish driving GCP to open this file. Open it in GCP yourself to check it builds, then try again. The Log tab has the details.";
+                return "GCPRecover couldn't finish driving GCP to open this file. Open it in GCP yourself to check it builds, then try again. The Log tab has the details.";
             return "Couldn't read this project. The Log tab has the details.";
         }
 
@@ -109,19 +155,21 @@ namespace GcpRecover
             // Passwords
             _creds.Clear();
             foreach (var c in r.Credentials)
-                _creds.Add(new CredRow { Path = c.Path, Username = c.Username, Plain = c.Password, Reveal = ShowPw.IsChecked == true });
+                _creds.Add(new CredRow
+                {
+                    Device = c.Device, Address = c.Address, Port = c.Port, Username = c.Username,
+                    Plain = c.Password, Reveal = ShowPw.IsChecked == true,
+                });
             int withPw = r.Credentials.Count(c => !string.IsNullOrEmpty(c.Password));
             CredCount.Text = r.Credentials.Count == 0
                 ? "No saved logins in this project."
                 : P(r.Credentials.Count, "login") + " found" + (withPw < r.Credentials.Count ? ", " + withPw + " with a password" : "");
             CredWarning.Visibility = withPw > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            DevicesText.Text = OutputWriter.DevicesText(r);
             DumpText.Text = r.DumpText + (r.CapHit ? "\n\n[Hit the size cap, so this view may be partial. The text files have everything.]" : "");
 
-            // Swap the start-here panel for the results.
-            EmptyState.Visibility = Visibility.Collapsed;
-            ResultsGrid.Visibility = Visibility.Visible;
+            // The run is over: bring the passwords to the front.
+            Tabs.SelectedItem = PasswordsTab;
 
             _outDir = writer?.OutDir;
             OpenFolderButton.IsEnabled = !string.IsNullOrEmpty(_outDir) && Directory.Exists(_outDir);
@@ -157,10 +205,18 @@ namespace GcpRecover
         private void ClearResults()
         {
             _creds.Clear();
-            DevicesText.Clear();
             DumpText.Clear();
             CredCount.Text = "";
             OpenFolderButton.IsEnabled = false;
+        }
+
+        // Swap the start-here panel for the results with the Log tab in front, so the run
+        // shows as it happens; Populate brings Passwords forward when it's done.
+        private void ShowLog()
+        {
+            EmptyState.Visibility = Visibility.Collapsed;
+            ResultsGrid.Visibility = Visibility.Visible;
+            Tabs.SelectedItem = LogTab;
         }
 
         private static string P(int n, string noun) => n + " " + noun + (n == 1 ? "" : "s");
@@ -182,7 +238,9 @@ namespace GcpRecover
     public sealed class CredRow : INotifyPropertyChanged
     {
         private bool _reveal;
-        public string Path { get; set; }
+        public string Device { get; set; }
+        public string Address { get; set; }
+        public string Port { get; set; }
         public string Username { get; set; }
         public string Plain { get; set; }
 

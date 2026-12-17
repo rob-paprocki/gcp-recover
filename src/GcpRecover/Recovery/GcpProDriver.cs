@@ -65,7 +65,7 @@ namespace GcpRecover.Recovery
             bool placementSaved = false;
             try
             {
-                AutomationElement main = WaitForProjectWindow(windowTag, TimeSpan.FromSeconds(120));
+                AutomationElement main = WaitForProjectWindow(windowTag, proc, TimeSpan.FromSeconds(120));
                 if (main == null)
                     throw new TimeoutException("GCP didn't open the project within two minutes.");
                 _log("GCP opened the project. Running Build (files only) in the background...");
@@ -142,7 +142,7 @@ namespace GcpRecover.Recovery
             if (buildOnly == null)
                 throw new InvalidOperationException(
                     "Couldn't find the \"Build Files Only (DEBUG)\" option in GCP. That option needs the GCP " +
-                    "build-only feature flag turned on for this machine; GcpRecover can't turn it on for you.");
+                    "build-only feature flag turned on for this machine; GCPRecover can't turn it on for you.");
             WaitUntilEnabled(buildOnly, TimeSpan.FromSeconds(30));
             SetToggle(buildOnly, true);
 
@@ -193,12 +193,18 @@ namespace GcpRecover.Recovery
 
         // ---- window + element helpers ------------------------------------------------------
 
-        private AutomationElement WaitForProjectWindow(string windowTag, TimeSpan timeout)
+        private AutomationElement WaitForProjectWindow(string windowTag, Process launched, TimeSpan timeout)
         {
             var sw = Stopwatch.StartNew();
             bool upgradeAccepted = false;
+            int? ownIntegrity = ProcessIntegrity.OfCurrentProcess();
             while (sw.Elapsed < timeout)
             {
+                // A privilege manager can start GCP as administrator even though GcpRecover
+                // isn't. Windows then hides GCP's controls from us, so stop early with a
+                // reason instead of waiting out the timeout. Check the GCP we launched (once it
+                // has had a moment to start) and every GCP window we find.
+                if (sw.Elapsed > TimeSpan.FromSeconds(1)) EnsureCanDrive(SafePid(launched), ownIntegrity);
                 try
                 {
                     AutomationElementCollection windows = AutomationElement.RootElement.FindAll(
@@ -209,6 +215,7 @@ namespace GcpRecover.Recovery
                         string name = SafeName(w);
                         if (name.IndexOf("Global Configurator", StringComparison.OrdinalIgnoreCase) < 0)
                             continue;
+                        EnsureCanDrive(SafeProcessId(w), ownIntegrity);
 
                         // A project saved from an older GCP opens behind a modal "File Upgrade"
                         // dialog. That dialog is nested under the GCP window (not a desktop-level
@@ -236,27 +243,61 @@ namespace GcpRecover.Recovery
                             return w;
                     }
                 }
+                catch (GcpElevatedException) { throw; }
                 catch { }
                 Thread.Sleep(500);
             }
             return null;
         }
 
+        /// <summary>Throws <see cref="GcpElevatedException"/> if the process runs at a higher integrity level than us.</summary>
+        private static void EnsureCanDrive(int pid, int? ownIntegrity)
+        {
+            if (pid <= 0 || ownIntegrity == null) return;
+            int? theirs = ProcessIntegrity.Of(pid);
+            if (theirs != null && theirs > ownIntegrity) throw new GcpElevatedException();
+        }
+
+        private static int SafePid(Process p)
+        {
+            try { return p == null || p.HasExited ? 0 : p.Id; } catch { return 0; }
+        }
+
+        private static int SafeProcessId(AutomationElement e)
+        {
+            try { return e.Current.ProcessId; } catch { return 0; }
+        }
+
         /// <summary>
         /// Dismisses GCP's post-upgrade "Project Updated" notice. Its OK is a bare Pane with
-        /// no invokable UI Automation pattern, so a real mouse click at its point is the only
-        /// way to close it; the dialog foregrounds itself on-screen even when GCP launched
-        /// minimized, so the click lands. No-op if the notice never appears.
+        /// no invokable UI Automation pattern, but the notice is a real window, so closing it
+        /// through WindowPattern answers it and frees the Build menu, with no mouse involved.
+        /// A real click on OK stays as the fallback for when the close doesn't take. No-op if
+        /// the notice never appears.
         /// </summary>
         private void DismissProjectUpdated(AutomationElement main, TimeSpan timeout)
         {
             var sw = Stopwatch.StartNew();
+            bool triedClose = false;
             while (sw.Elapsed < timeout)
             {
                 try
                 {
-                    AutomationElement dialog = main.FindFirst(TreeScope.Descendants,
-                        new PropertyCondition(AutomationElement.NameProperty, "Project Updated"));
+                    AutomationElement dialog = FindProjectUpdated(main);
+                    if (dialog == null && triedClose) return; // went away after the close, just late
+                    if (dialog != null && !triedClose)
+                    {
+                        triedClose = true;
+                        AutomationElement window = EnclosingWindow(dialog);
+                        if (window != null && !Automation.Compare(window, main) && TryCloseWindow(window)
+                            && WaitUntilGone(main, TimeSpan.FromSeconds(5)))
+                        {
+                            _log("Closed GCP's \"Project Updated\" notice from the upgrade.");
+                            return;
+                        }
+                        _log("Closing GCP's \"Project Updated\" notice didn't take; clicking its OK instead.");
+                        dialog = FindProjectUpdated(main);
+                    }
                     if (dialog != null)
                     {
                         AutomationElement ok = FindFirst(dialog, ControlType.Pane, "OK");
@@ -275,6 +316,53 @@ namespace GcpRecover.Recovery
                 Thread.Sleep(500);
             }
             // Never appeared, or we couldn't place the click; the Build-menu wait still guards us.
+        }
+
+        private static AutomationElement FindProjectUpdated(AutomationElement main)
+        {
+            try
+            {
+                return main.FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.NameProperty, "Project Updated"));
+            }
+            catch { return null; }
+        }
+
+        private static bool WaitUntilGone(AutomationElement main, TimeSpan timeout)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed < timeout)
+            {
+                if (FindProjectUpdated(main) == null) return true;
+                Thread.Sleep(250);
+            }
+            return FindProjectUpdated(main) == null;
+        }
+
+        /// <summary>The element itself if it's a window, else its nearest window ancestor.</summary>
+        private static AutomationElement EnclosingWindow(AutomationElement e)
+        {
+            try
+            {
+                for (AutomationElement cur = e; cur != null; cur = TreeWalker.RawViewWalker.GetParent(cur))
+                    if (cur.Current.ControlType == ControlType.Window) return cur;
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool TryCloseWindow(AutomationElement window)
+        {
+            try
+            {
+                if (window.TryGetCurrentPattern(WindowPattern.Pattern, out object p))
+                {
+                    ((WindowPattern)p).Close();
+                    return true;
+                }
+            }
+            catch { }
+            return false;
         }
 
         private static void ClickScreen(int x, int y)

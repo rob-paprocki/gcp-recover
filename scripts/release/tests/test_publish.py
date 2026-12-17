@@ -225,3 +225,26 @@ class AssetTests(GitCase):
         made = release_assets.build("v1.0.0", self.path("dist"), self.path("n.md"), self.conf(conf), self.repo)
         self.assertEqual(made, [])
         self.assertEqual(os.listdir(self.path("dist")), [])
+
+    def test_extra_files(self):
+        conf = "PUBLIC_REPO=example-owner/demo\nNAME=Demo\n"
+        changelog = "# Changelog\n\n## [1.0.0] - 2026-05-06\n\n**Upgrading:** none.\n\n### Added\n\n- x\n"
+        self.seed({"CHANGELOG.md": changelog})
+        git(self.repo, "tag", "-a", "v1.0.0", "-m", "x")
+        extra = self.path("extra")
+        os.makedirs(extra)
+        write(extra, "App.exe", "MZ fake binary\n")
+        dist = self.path("dist")
+        made = release_assets.build("v1.0.0", dist, self.path("n.md"), self.conf(conf), self.repo, extra)
+        self.assertIn("App.exe", made)
+        self.assertIn("demo-1.0.0.tar.gz", made)
+        self.assertTrue(os.path.isfile(os.path.join(dist, "App.exe")))
+        with open(os.path.join(dist, "SHA256SUMS"), encoding="utf-8") as f:
+            sums = f.read()
+        with open(os.path.join(dist, "App.exe"), "rb") as f:
+            self.assertIn("%s  App.exe" % hashlib.sha256(f.read()).hexdigest(), sums)
+        clash = self.path("clash")      # a built file that would overwrite SHA256SUMS is refused
+        os.makedirs(clash)
+        write(clash, "SHA256SUMS", "x\n")
+        with self.assertRaises(release_assets.AssetError):
+            release_assets.build("v1.0.0", self.path("d2"), self.path("n2.md"), self.conf(conf), self.repo, clash)

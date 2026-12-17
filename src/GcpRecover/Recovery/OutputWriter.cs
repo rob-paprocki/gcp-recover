@@ -60,12 +60,19 @@ namespace GcpRecover.Recovery
             sb.Append(new string('=', 60)).Append('\n');
             foreach (var c in r.Credentials)
             {
-                sb.Append("path    : ").Append(c.Path).Append('\n');
-                if (!string.IsNullOrEmpty(c.Username)) sb.Append("username: ").Append(c.Username).Append('\n');
+                Line(sb, "device  : ", c.Device);
+                Line(sb, "address : ", c.Address);
+                Line(sb, "port    : ", c.Port);
+                Line(sb, "username: ", c.Username);
                 sb.Append("password: ").Append(string.IsNullOrEmpty(c.Password) ? "<empty>" : c.Password).Append('\n');
                 sb.Append('\n');
             }
             return sb.ToString();
+        }
+
+        private static void Line(StringBuilder sb, string label, string value)
+        {
+            if (!string.IsNullOrEmpty(value)) sb.Append(label).Append(value).Append('\n');
         }
 
         public static string Mask(string s)

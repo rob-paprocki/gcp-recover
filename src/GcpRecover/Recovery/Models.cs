@@ -2,11 +2,13 @@ using System.Collections.Generic;
 
 namespace GcpRecover.Recovery
 {
-    /// <summary>A recovered login (processor / touch panel / stream / email, etc.).</summary>
+    /// <summary>A recovered login and the device it belongs to.</summary>
     public sealed class Credential
     {
-        public string Path;
-        public string Username;
+        public string Device;    // "Presenter (IV-CAM-I20)", or the processor's name
+        public string Address;   // IP address or hostname; empty for a serial device
+        public string Port;      // "SSH 22023", or "RS232 on Serial Port 5" for a serial device
+        public string Username;  // empty when the device takes only a password
         public string Password;
     }
 
